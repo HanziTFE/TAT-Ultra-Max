@@ -22,6 +22,17 @@ const PERIOD_SLOTS = [
   { id: 11, label: 'A (夜)' }, { id: 12, label: 'B (夜)' }, { id: 13, label: 'C (夜)' }, { id: 14, label: 'D (夜)' }
 ];
 
+const formatPeriodLabel = (timeSlot, lang) => {
+  if (!timeSlot || !timeSlot.start) return '';
+  const getLabel = (id) => PERIOD_SLOTS.find((p) => p.id === id)?.label || id;
+  const startLabel = getLabel(timeSlot.start);
+  const endLabel = getLabel(timeSlot.end);
+  if (timeSlot.start === timeSlot.end) {
+    return lang === 'zh' ? `(第 ${startLabel} 節)` : `(Period ${startLabel})`;
+  }
+  return lang === 'zh' ? `(第 ${startLabel}–${endLabel} 節)` : `(Periods ${startLabel}–${endLabel})`;
+};
+
 const GEN_DIMENSIONS = [
   { id: 'ALL', zh: '全部向度', en: 'All Dimensions' },
   { id: 'A', zh: 'A 向度：人文素養', en: 'Dim A: Humanities' },
@@ -102,7 +113,7 @@ export default function App() {
   const t = UI_TEXT[lang];
   const isLight = theme === 'light';
 
-  // 修正 1：直接套用至 <html> 根節點，讓 Tailwind 的 rem 單位全域等比例縮放
+  // 直接套用至 <html> 根節點，讓 Tailwind 的 rem 單位全域等比例縮放
   useEffect(() => {
     const sizeMap = { sm: '12px', md: '15px', lg: '20px' };
     document.documentElement.style.fontSize = sizeMap[fontSize] || '15px';
@@ -160,6 +171,8 @@ export default function App() {
   const [selectedDimension, setSelectedDimension] = useState('ALL');
   const [selectedSubDept, setSelectedSubDept] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedDay, setSelectedDay] = useState('ALL'); // 'ALL' | '1'~'5'
+  const [selectedPeriodGroup, setSelectedPeriodGroup] = useState('ALL'); // 'ALL' | 'MORNING' | 'AFTERNOON' | 'NIGHT'
 
   // 顯眼通知橫幅、確認視窗、衝堂 Jump Scare 視窗、通識上限視窗、Syllabus 視窗
   const [notification, setNotification] = useState(null);
@@ -265,7 +278,7 @@ export default function App() {
       showToast(
         lang === 'zh'
           ? `註冊成功！分配至【${randomCombo.dept} ‧ ${randomCombo.program}${randomGrade}年級】，已自動匯入本系必修課！`
-          : `Registered! Assigned to ${randomCombo.deptEn} (${randomCombo.programEn}, Year${randomGrade}).`,
+          : `Registered! Assigned to ${randomCombo.deptEn} (${randomCombo.programEn}, Year ${randomGrade}).`,
         'success'
       );
     } else {
@@ -394,12 +407,12 @@ export default function App() {
     showToast(
       lang === 'zh'
         ? `🎉 初選抽籤開獎完成：中籤 ${wonCount} 門、未中籤 ${lostCount} 門！`
-        : `🎉 Lottery Completed: ${wonCount} Won,${lostCount} Not Selected!`,
+        : `🎉 Lottery Completed: ${wonCount} Won, ${lostCount} Not Selected!`,
       'success'
     );
   };
 
-  // 修正 3：精算本學期已選學分與畢業學分（確保三項目標加總完全等於 total）
+  // 精算本學期已選學分與畢業學分（確保三項目標加總完全等於 total）
   const calculateCredits = () => {
     const isTwoYear = currentUser?.program === '二技';
     const targets = isTwoYear
@@ -473,6 +486,17 @@ export default function App() {
 
     if (!matchesSearch) return false;
 
+    if (selectedDay !== 'ALL' && course.timeSlot?.day !== Number(selectedDay)) {
+      return false;
+    }
+
+    if (selectedPeriodGroup !== 'ALL' && course.timeSlot) {
+      const { start, end } = course.timeSlot;
+      if (selectedPeriodGroup === 'MORNING' && (end < 1 || start > 4)) return false;
+      if (selectedPeriodGroup === 'AFTERNOON' && (end < 5 || start > 10)) return false;
+      if (selectedPeriodGroup === 'NIGHT' && (end < 11 || start > 14)) return false;
+    }
+
     if (mainCategoryTab === 'DEPT') {
       const matchDept = course.dept === currentUser.dept;
       const matchProgram = !course.program || course.program === 'ALL' || course.program === currentUser.program;
@@ -502,6 +526,19 @@ export default function App() {
           isLight ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
         }`}
       >
+        {notification && (
+          <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 w-full max-w-md px-4">
+            <div className={`px-5 py-3 rounded-2xl shadow-2xl flex items-center justify-center gap-2 border-2 ${
+              notification.type === 'error' ? 'bg-red-600 border-red-300 text-white' :
+              notification.type === 'success' ? 'bg-emerald-600 border-emerald-300 text-white' :
+              'bg-blue-600 border-blue-300 text-white'
+            }`}>
+              {notification.type === 'error' ? <AlertCircle className="w-5 h-5 shrink-0" /> : <CheckCircle className="w-5 h-5 shrink-0" />}
+              <span className="text-sm font-bold text-center">{notification.message}</span>
+            </div>
+          </div>
+        )}
+
         <div className={`p-8 rounded-2xl shadow-2xl w-full max-w-md border ${
           isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'
         }`}>
@@ -730,7 +767,8 @@ export default function App() {
                 isLight ? 'bg-blue-100 text-blue-800 border-blue-300' : 'bg-blue-600/20 text-blue-400 border-blue-500/30'
               }`}>
                 {lang === 'zh'
-                  ? `${currentUser.dept} ‧${currentUser.program}${currentUser.grade || 3}年級` : `${currentUser.deptEn} (${currentUser.programEn} Yr${currentUser.grade || 3})`}
+                  ? `${currentUser.dept} ‧ ${currentUser.program}${currentUser.grade || 3}年級`
+                  : `${currentUser.deptEn} (${currentUser.programEn} Yr ${currentUser.grade || 3})`}
               </span>
             </div>
 
@@ -901,6 +939,61 @@ export default function App() {
                 />
               </div>
 
+              {/* 課程時間篩選列（星期幾 + 早/午/晚時段） */}
+              <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                isLight ? 'bg-white border-slate-200' : 'bg-slate-900/80 border-slate-800'
+              }`}>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-semibold opacity-70 mr-1">
+                    {lang === 'zh' ? '星期：' : 'Day:'}
+                  </span>
+                  {[
+                    { id: 'ALL', zh: '全部', en: 'All' },
+                    { id: '1', zh: '週一', en: 'Mon' },
+                    { id: '2', zh: '週二', en: 'Tue' },
+                    { id: '3', zh: '週三', en: 'Wed' },
+                    { id: '4', zh: '週四', en: 'Thu' },
+                    { id: '5', zh: '週五', en: 'Fri' }
+                  ].map((d) => (
+                    <button
+                      key={d.id}
+                      onClick={() => setSelectedDay(d.id)}
+                      className={`px-2 py-1 rounded-md text-xs font-medium border transition ${
+                        selectedDay === d.id
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : isLight ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lang === 'zh' ? d.zh : d.en}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-semibold opacity-70 mr-1">
+                    {lang === 'zh' ? '時段：' : 'Time:'}
+                  </span>
+                  {[
+                    { id: 'ALL', zh: '全部', en: 'All' },
+                    { id: 'MORNING', zh: '上午 (1-4)', en: 'Morning' },
+                    { id: 'AFTERNOON', zh: '下午 (5-10)', en: 'Afternoon' },
+                    { id: 'NIGHT', zh: '夜間 (A-D)', en: 'Night' }
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => setSelectedPeriodGroup(p.id)}
+                      className={`px-2 py-1 rounded-md text-xs font-medium border transition ${
+                        selectedPeriodGroup === p.id
+                          ? 'bg-indigo-600 border-indigo-500 text-white'
+                          : isLight ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lang === 'zh' ? p.zh : p.en}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* 課程卡片列表 */}
               {isLoadingCourses ? (
                 <div className="flex flex-col items-center justify-center py-16 opacity-60">
@@ -964,7 +1057,7 @@ export default function App() {
                             {lang === 'zh' ? course.title : (course.titleEn || course.title)}
                           </h3>
                           <p className="text-xs opacity-75 mb-3">
-                            {lang === 'zh' ? `${course.dept} ‧${course.teacher}` : `${course.deptEn || course.dept} ·${course.teacherEn || course.teacher}`}
+                            {lang === 'zh' ? `${course.dept} ‧ ${course.teacher}` : `${course.deptEn || course.dept} · ${course.teacherEn || course.teacher}`}
                           </p>
 
                           <div className="space-y-1.5 text-xs mb-3">
@@ -975,7 +1068,14 @@ export default function App() {
                                 <Users className="w-3.5 h-3.5 text-blue-500" />
                                 {t.enrolledLabel}
                               </span>
-                              <span className={`font-mono font-bold ${ isOverQuota ? (isLight ? 'text-amber-700' : 'text-amber-400') : (isLight ? 'text-emerald-700' : 'text-emerald-400') }`}> {currentEnrolled} / {capacity} {isOverQuota && ( <span className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded ${
+                              <span className={`font-mono font-bold ${
+                                isOverQuota
+                                  ? (isLight ? 'text-amber-700' : 'text-amber-400')
+                                  : (isLight ? 'text-emerald-700' : 'text-emerald-400')
+                              }`}>
+                                {currentEnrolled} / {capacity}
+                                {isOverQuota && (
+                                  <span className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded ${
                                     isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-400'
                                   }`}>
                                     {t.overQuota}
@@ -986,10 +1086,15 @@ export default function App() {
 
                             <div className="flex items-center justify-between px-1 pt-1 opacity-80">
                               <span className="flex items-center gap-1.5">
-                                <Calendar className="w-3.5 h-3.5" />
-                                {lang === 'zh' ? course.time : (course.timeEn || course.time)}
+                                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {lang === 'zh' ? course.time : (course.timeEn || course.time)}{' '}
+                                  <span className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>
+                                    {formatPeriodLabel(course.timeSlot, lang)}
+                                  </span>
+                                </span>
                               </span>
-                              <span className="font-semibold">
+                              <span className="font-semibold shrink-0 ml-2">
                                 {course.credits} {t.creditsUnit}
                               </span>
                             </div>
@@ -1071,7 +1176,23 @@ export default function App() {
                   <tbody className={isLight ? 'divide-y divide-slate-200' : 'divide-y divide-slate-800/50'}>
                     {PERIOD_SLOTS.map((slot) => (
                       <tr key={slot.id} className={slot.id >= 11 ? (isLight ? 'bg-indigo-50/60' : 'bg-indigo-950/20') : ''}>
-                        <td className={`py-2 font-mono text-[10px] font-bold ${ isLight ? 'bg-slate-50 text-slate-600' : 'bg-slate-950 text-slate-400' }`}> {slot.label} </td> {[1, 2, 3, 4, 5].map((day) => { const activeEnrolls = userEnrollments.filter((e) => e.status !== 'lost'); const matchedEnroll = activeEnrolls.find((e) => { const c = courses.find((course) => course.id === e.courseId); return c && c.timeSlot?.day === day && slot.id >= c.timeSlot.start && slot.id <= c.timeSlot.end; }); const matchedCourse = matchedEnroll ? courses.find((c) => c.id === matchedEnroll.courseId) : null;  return ( <td key={day} className={`p-1 h-11 border-l w-1/5 ${isLight ? 'border-slate-200' : 'border-slate-800/50'}`}>
+                        <td className={`py-2 font-mono text-[10px] font-bold ${
+                          isLight ? 'bg-slate-50 text-slate-600' : 'bg-slate-950 text-slate-400'
+                        }`}>
+                          {slot.label}
+                        </td>
+                        {[1, 2, 3, 4, 5].map((day) => {
+                          const activeEnrolls = userEnrollments.filter((e) => e.status !== 'lost');
+                          const matchedEnroll = activeEnrolls.find((e) => {
+                            const c = courses.find((course) => course.id === e.courseId);
+                            return c && c.timeSlot?.day === day && slot.id >= c.timeSlot.start && slot.id <= c.timeSlot.end;
+                          });
+                          const matchedCourse = matchedEnroll
+                            ? courses.find((c) => c.id === matchedEnroll.courseId)
+                            : null;
+
+                          return (
+                            <td key={day} className={`p-1 h-11 border-l w-1/5 ${isLight ? 'border-slate-200' : 'border-slate-800/50'}`}>
                               {matchedCourse ? (
                                 <div
                                   onClick={() => setSyllabusModal({ course: matchedCourse, enrollment: matchedEnroll })}
@@ -1102,7 +1223,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 分頁二：距離畢業學分計算（已修正「系訂」錯字與三項目標加總） */}
+        {/* 分頁二：距離畢業學分計算 */}
         {activeTab === 'audit' && (
           <div className={`border rounded-xl p-6 max-w-4xl mx-auto ${
             isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-900 border-slate-800'
@@ -1129,7 +1250,10 @@ export default function App() {
                   {creditStats.total.current} / {creditStats.total.target} {t.creditsUnit}
                 </span>
               </div>
-              <div className={`w-full rounded-full h-3 overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`}> <div className="bg-blue-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, (creditStats.total.current / creditStats.total.target) * 100)}%` }}
+              <div className={`w-full rounded-full h-3 overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`}>
+                <div
+                  className="bg-blue-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${Math.min(100, (creditStats.total.current / creditStats.total.target) * 100)}%` }}
                 />
               </div>
               <p className="text-xs opacity-75 mt-3">
@@ -1145,7 +1269,8 @@ export default function App() {
                 </div>
                 <div className="text-xs opacity-80 space-y-1">
                   <div>{lang === 'zh' ? '歷年已修：' : 'Completed: '}{creditStats.deptReq.done}</div>
-                  <div className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>{lang === 'zh' ? '本學期已選學分：' : 'Current Credits: '}+{creditStats.deptReq.pending}</div> <div className={`pt-1 ${isLight ? 'text-amber-700 font-medium' : 'text-amber-400'}`}>{lang === 'zh' ? '尚缺：' : 'Remaining: '}{Math.max(0, creditStats.deptReq.target - (creditStats.deptReq.done + creditStats.deptReq.pending))}</div>
+                  <div className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>{lang === 'zh' ? '本學期已選學分：' : 'Current Credits: '}+{creditStats.deptReq.pending}</div>
+                  <div className={`pt-1 ${isLight ? 'text-amber-700 font-medium' : 'text-amber-400'}`}>{lang === 'zh' ? '尚缺：' : 'Remaining: '}{Math.max(0, creditStats.deptReq.target - (creditStats.deptReq.done + creditStats.deptReq.pending))}</div>
                 </div>
               </div>
 
@@ -1156,7 +1281,8 @@ export default function App() {
                 </div>
                 <div className="text-xs opacity-80 space-y-1">
                   <div>{lang === 'zh' ? '歷年已修：' : 'Completed: '}{creditStats.deptEle.done}</div>
-                  <div className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>{lang === 'zh' ? '本學期已選學分：' : 'Current Credits: '}+{creditStats.deptEle.pending}</div> <div className={`pt-1 ${isLight ? 'text-amber-700 font-medium' : 'text-amber-400'}`}>{lang === 'zh' ? '尚缺：' : 'Remaining: '}{Math.max(0, creditStats.deptEle.target - (creditStats.deptEle.done + creditStats.deptEle.pending))}</div>
+                  <div className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>{lang === 'zh' ? '本學期已選學分：' : 'Current Credits: '}+{creditStats.deptEle.pending}</div>
+                  <div className={`pt-1 ${isLight ? 'text-amber-700 font-medium' : 'text-amber-400'}`}>{lang === 'zh' ? '尚缺：' : 'Remaining: '}{Math.max(0, creditStats.deptEle.target - (creditStats.deptEle.done + creditStats.deptEle.pending))}</div>
                 </div>
               </div>
 
@@ -1167,7 +1293,8 @@ export default function App() {
                 </div>
                 <div className="text-xs opacity-80 space-y-1">
                   <div>{lang === 'zh' ? '歷年已修：' : 'Completed: '}{creditStats.genEdu.done}</div>
-                  <div className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>{lang === 'zh' ? '本學期已選學分：' : 'Current Credits: '}+{creditStats.genEdu.pending}</div> <div className={`pt-1 ${isLight ? 'text-amber-700 font-medium' : 'text-amber-400'}`}>{lang === 'zh' ? '尚缺：' : 'Remaining: '}{Math.max(0, creditStats.genEdu.target - (creditStats.genEdu.done + creditStats.genEdu.pending))}</div>
+                  <div className={`font-semibold ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>{lang === 'zh' ? '本學期已選學分：' : 'Current Credits: '}+{creditStats.genEdu.pending}</div>
+                  <div className={`pt-1 ${isLight ? 'text-amber-700 font-medium' : 'text-amber-400'}`}>{lang === 'zh' ? '尚缺：' : 'Remaining: '}{Math.max(0, creditStats.genEdu.target - (creditStats.genEdu.done + creditStats.genEdu.pending))}</div>
                 </div>
               </div>
             </div>
@@ -1355,7 +1482,50 @@ export default function App() {
                 <input
                   type="password"
                   placeholder="輸入 admin..."
-                  className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 ${ isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white' }`} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} /> <button onClick={() => { if (adminPassword === 'admin') { setIsAdminUnlocked(true); showToast('解鎖 Demo 面板成功', 'success'); } else { showToast('密碼錯誤（密碼為 admin）', 'error'); } }} className="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg text-sm font-semibold" > 解鎖面板 </button> </div> ) : ( <div className="space-y-4"> <div className="p-4 rounded-xl border border-amber-500/30 space-y-2 bg-amber-500/5"> <div className="flex justify-between items-center"> <span className="text-xs font-semibold text-amber-600 flex items-center gap-1.5"> <Sparkles className="w-4 h-4" /> 初選登記抽籤開獎 </span> <button onClick={handleRunLottery} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white" > 一鍵模擬抽籤開獎 </button> </div> </div>  <div className="p-4 rounded-xl border border-slate-500/20 space-y-2"> <div className="flex justify-between items-center"> <span className="text-xs font-semibold">選課階段切換</span> <button onClick={() => { const nextPhase = systemPhase === 1 ? 2 : 1; setSystemPhase(nextPhase); showToast(`已切換為：${nextPhase === 1 ? '第一次加選（登記抽籤制）' : '第二次加選（開放臺大系統）'}`, 'info');
+                  className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 ${
+                    isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'
+                  }`}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                />
+                <button
+                  onClick={() => {
+                    if (adminPassword === 'admin') {
+                      setIsAdminUnlocked(true);
+                      showToast('解鎖 Demo 面板成功', 'success');
+                    } else {
+                      showToast('密碼錯誤（密碼為 admin）', 'error');
+                    }
+                  }}
+                  className="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg text-sm font-semibold"
+                >
+                  解鎖面板
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl border border-amber-500/30 space-y-2 bg-amber-500/5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-semibold text-amber-600 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4" /> 初選登記抽籤開獎
+                    </span>
+                    <button
+                      onClick={handleRunLottery}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white"
+                    >
+                      一鍵模擬抽籤開獎
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-500/20 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-semibold">選課階段切換</span>
+                    <button
+                      onClick={() => {
+                        const nextPhase = systemPhase === 1 ? 2 : 1;
+                        setSystemPhase(nextPhase);
+                        showToast(`已切換為：${nextPhase === 1 ? '第一次加選（登記抽籤制）' : '第二次加選（開放臺大系統）'}`, 'info');
                       }}
                       className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white"
                     >
