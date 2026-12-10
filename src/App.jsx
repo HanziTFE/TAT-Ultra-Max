@@ -303,7 +303,7 @@ export default function App() {
     showToast(lang === 'zh' ? '已安全登出' : 'Logged out', 'info');
   };
 
-  // 執行加選前檢查（含衝堂 Jump Scare 與通識上限檢查）
+  // 執行加選前檢查（含衝堂 Jump Scare 與通識上限/同向度檢查）
   const requestAddCourse = (course) => {
     if (systemPhase === 1 && course.isNtuSystem) {
       showToast(
@@ -320,13 +320,24 @@ export default function App() {
       return;
     }
 
-    // 1. 檢查通識上限：每學期最多 2 門（4 學分）
+    // 1. 檢查通識上限：每學期最多 2 門，且同一向度（A-F）限選 1 門
     const activeIds = userEnrollments.filter((e) => e.status !== 'lost').map((e) => e.courseId);
     const activeCourses = courses.filter((c) => activeIds.includes(c.id));
     if (course.category === 'GEN') {
       const currentGenCourses = activeCourses.filter((c) => c.category === 'GEN');
+
       if (currentGenCourses.length >= 2) {
-        setGenLimitAlert(true);
+        setGenLimitAlert({ type: 'total' });
+        return;
+      }
+
+      const sameDimCourse = currentGenCourses.find((c) => c.dimension === course.dimension);
+      if (sameDimCourse) {
+        setGenLimitAlert({
+          type: 'dimension',
+          dimension: course.dimension,
+          existingCourse: sameDimCourse
+        });
         return;
       }
     }
@@ -1381,7 +1392,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal 3: 通識課程上限警示視窗（最多 2 門 4 堂） */}
+      {/* Modal 3: 通識課程上限警示視窗（最多 2 門 / 同向度限 1 門） */}
       {genLimitAlert && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className={`border-2 border-amber-500 rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 ${
@@ -1389,12 +1400,20 @@ export default function App() {
           }`}>
             <div className="flex items-center gap-2 text-amber-500">
               <AlertTriangle className="w-7 h-7 shrink-0" />
-              <h3 className="font-bold text-lg">{lang === 'zh' ? '通識選修已達上限' : 'Gen-Ed Limit Reached'}</h3>
+              <h3 className="font-bold text-lg">
+                {genLimitAlert.type === 'dimension'
+                  ? (lang === 'zh' ? '同向度通識限選 1 門' : 'Dimension Limit Reached')
+                  : (lang === 'zh' ? '通識選修已達上限' : 'Gen-Ed Limit Reached')}
+              </h3>
             </div>
-            <p className="text-sm opacity-85">
-              {lang === 'zh'
-                ? '依據台科大選課規定，通識課程每學期最多限修 2 門（共 4 堂 / 4 學分）。您目前已選滿 2 門通識課，無法再繼續加選！'
-                : 'You can only enroll in a maximum of 2 General Education courses (4 credits) per semester.'}
+            <p className="text-sm opacity-85 leading-relaxed">
+              {genLimitAlert.type === 'dimension'
+                ? (lang === 'zh'
+                    ? `依據選課規定，通識課程同一向度（${genLimitAlert.dimension} 向度）每學期只能選修 1 堂。您目前已選修「${genLimitAlert.existingCourse?.title}」，無法重複加選同向度課程！`
+                    : `You can only take 1 General Education course per dimension (Dim ${genLimitAlert.dimension}). You already enrolled in "${genLimitAlert.existingCourse?.titleEn || genLimitAlert.existingCourse?.title}".`)
+                : (lang === 'zh'
+                    ? '依據台科大選課規定，通識課程每學期最多限修 2 門（共 4 堂 / 4 學分）。您目前已選滿 2 門通識課，無法再繼續加選！'
+                    : 'You can only enroll in a maximum of 2 General Education courses (4 credits) per semester.')}
             </p>
             <button
               onClick={() => setGenLimitAlert(false)}
